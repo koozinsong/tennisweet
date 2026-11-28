@@ -1837,7 +1837,7 @@
     if (ok && written) wkFresh[path] = { v: JSON.parse(JSON.stringify(written)), t: Date.now() };
     return ok;
   }
-  const PROXY_VERSION_NEED = 10; // 이 앱이 기대하는 프록시 코드 버전 (Code.gs PROXY_VERSION): 2 = 비밀번호 검사 + 완료 표시 7일 유예, 3 = 경기 기록(results), 4 = 코트 번호(courtNames), 5 = 코트 예약(op courts → data/courts.json), 6 = 참석의 양보 표시(y), 7 = 게스트 NTRP(lv), 8 = 대회(tour-create·tour-set·tour-archive·tour-del, index.json 의 tours), 9 = 같은 날짜에 대회 여러 개(id <날짜>t, t2 … t9) + 참가자 가져오기(copyFrom), 10 = 대회 조 최종 수정(대회 후 7일까지 edit, 점수 유지)
+  const PROXY_VERSION_NEED = 10; // 이 앱이 기대하는 프록시 코드 버전 (Code.gs PROXY_VERSION): 2 = 비밀번호 검사 + 완료 표시 7일 유예, 3 = 경기 기록(results), 4 = 코트 번호(courtNames), 5 = 코트 예약(op courts → data/courts.json), 6 = 참석의 양보 표시(y), 7 = 게스트 NTRP(lv), 8 = 대회(tour-create·tour-set·tour-archive·tour-del, index.json 의 tours), 9 = 같은 날짜에 대회 여러 개(id <날짜>t, t2 … t9) + 참가자 가져오기(copyFrom), 10 = 대회 조 최종 수정(대회 후 7일까지 edit, 점수 유지) + 지난 대회도 목록에서 빼기(tour-del)
   const WK_PW_HASH = '121986baa49d856d62d3d3b3596650f8b7bad4d0c66f3cdece9adeaa0597985b'; // 대진표 비밀번호 검증값 = PBKDF2-SHA256(비밀번호, 'tennisweet-wk-verify', 120000회). 이 기기에서 비밀번호가 맞는지 확인하는 용도 (공개 값이라 서버 인증에는 쓰지 않는다 — 서버는 WK_KEY_STORE 의 열쇠를 확인). 비밀번호 평문은 코드 어디에도 없다
   const WK_AUTH_KEY = 'tennisweet.wk.auth'; // (옛 방식) 검증값 저장 자리 — 이제 쓰지 않고, 남아 있으면 지운다
   const WK_KEY_STORE = 'tennisweet.wk.key'; // 이 기기에서 비밀번호를 맞추면 저장하는 '열쇠' = PBKDF2-SHA256(비밀번호, 'tennisweet-wk-key', 120000회). 서버(Code.gs)는 SHA-256(열쇠)만 알고 있어, 공개된 코드만으로는 열쇠를 만들 수 없다
@@ -2006,15 +2006,16 @@
     let res = await proxySend(op);
     for (let k = 0; k < 2 && res.code === 'STALE' && op.op === 'edit' && op.prev && res.doc; k++) { // 그사이 다른 변경(완료 표시 등)이 있어도 내가 고친 경기가 그대로면 최신 rev 로 다시 보낸다
       const cur = res.doc.schedule && res.doc.schedule.matches || []; const same = Object.entries(op.prev).every(([id, [a, b]]) => { const m = cur.find((x) => x.id === id); return m && m.aIds.join() === a.join() && m.bIds.join() === b.join() && (!op.seen || JSON.stringify([res.doc.results?.[id] || null, !!res.doc.done?.[id]]) === op.seen[id]); }); /* 점수를 남기는 조 최종 수정은 그 경기의 점수·완료도 내가 본 그대로일 때만 다시 보낸다 */
-      if (!same) break; op.base = res.doc.rev | 0; res = await proxySend(op);
+      if (!same) break; if (op.keep && (res.doc.rev | 0) === (op.base | 0)) { res = { ...res, detail: 'NOT_LATE' }; break; } /* rev·조·점수가 그대로인데 거절 = 서버는 아직 대회 날로 본다 (기기 시계가 앞섬) → 다시 보내지 않는다 */ op.base = res.doc.rev | 0; res = await proxySend(op);
     }
     W.busy = false;
     W.pending = W.pending.filter((x) => x !== op);
     const mine = op.session === W.id; // 다른 모임의 응답 문서는 화면에 채택하지 않는다
-    if (res.ok) { if (op.op === 'generate' && op.value) wkTypesSave({ id: op.session, schedule: op.value }, null); /* 고르던 경기 종류는 이제 대진에 기록돼 있다 (거절되면 남겨 둔다) */ if ((op.op === 'tour-set' || op.op === 'tour-archive') && res.doc) tourIndexLocal(res.index, res.doc); if (res.doc && mine) wkAdopt(res.doc, res.rev); W.lastMsg = '저장됨 · ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }); renderWeeklyView(); wkUpdateCover(); return true; }
+    if (res.ok) { if (op.op === 'generate' && op.value) wkTypesSave({ id: op.session, schedule: op.value }, null); /* 고르던 경기 종류는 이제 대진에 기록돼 있다 (거절되면 남겨 둔다) */ if ((op.op === 'tour-set' || op.op === 'tour-archive') && res.doc) tourIndexLocal(res.index, res.doc); if (res.doc && !WK_MOCK) wkFresh[`weekly/sessions/${op.session}.json`] = { v: JSON.parse(JSON.stringify(res.doc)), t: Date.now() }; /* Pages 반영 전에 다른 화면(기록·지난 대회 참고)이 옛 사본을 읽지 않게 */ delete W.cache[op.session]; if (res.doc && mine) wkAdopt(res.doc, res.rev); W.lastMsg = '저장됨 · ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }); renderWeeklyView(); wkUpdateCover(); return true; }
+    if (res.detail === 'NOT_LATE') { W.adjust = false; W.pick = null; }
     if (res.code === 'AUTH') { wkForgetKey(); W.adjust = false; W.pick = null; W.teamEdit = false; } // 서버가 거부한 검증값은 버리고 다음에 다시 묻는다
     const tourOp = TOUR_ID_RE.test(String(op.session));
-    const msg = { AUTH: '대진표 비밀번호가 맞지 않습니다 · 다시 입력하세요', EXISTS: '같은 날짜에 같은 이름의 대회가 있습니다 · 이름을 다르게 지어 주세요', STALE: '다른 분이 방금 바꿨습니다 · 최신 내용으로 갱신했습니다', CLOSED: res.detail === 'OLD_PROXY' ? (op.op === 'edit' ? '저장 서버가 옛 버전이라 지난 대회의 조 수정을 아직 못 받습니다 (관리자가 Apps Script 새 버전 배포 필요)' : '저장 서버가 옛 버전이라 지난 모임의 완료 표시를 아직 못 받습니다 (관리자가 Apps Script 새 버전 배포 필요)') : tourOp ? '지난 대회는 수정할 수 없습니다' : '지난 모임은 수정할 수 없습니다', NOSESSION: tourOp ? '대회 파일을 찾지 못했습니다' : '관리자가 아직 이 날짜를 만들지 않았습니다', INVALID: tourOp ? '저장할 수 없는 값입니다 (저장 서버가 옛 버전이면 대회를 아직 못 받습니다 — 관리자가 Apps Script 새 버전 배포)' : '저장할 수 없는 값입니다 (저장 서버가 옛 버전이면 조 조정을 아직 못 받습니다)', FULL: '참석 인원이 너무 많아 더 넣을 수 없습니다', BUSY: '지금 저장이 몰려 있습니다 · 잠시 후 다시 시도하세요', NOPROXY: '지금은 관리자만 저장할 수 있습니다', NETWORK: '연결에 실패했습니다 · 다시 시도하세요', GITHUB: '저장하지 못했습니다 · 잠시 후 다시 시도하세요' }[res.code] || ('저장 실패: ' + (res.code || '?'));
+    const msg = { AUTH: '대진표 비밀번호가 맞지 않습니다 · 다시 입력하세요', EXISTS: '같은 날짜에 같은 이름의 대회가 있습니다 · 이름을 다르게 지어 주세요', STALE: res.detail === 'NOT_LATE' ? '저장 서버 기준으로는 아직 대회 날이 지나지 않았습니다 · 기기 시계를 확인하고 잠시 뒤 다시 해 주세요 (점수는 그대로입니다)' : '다른 분이 방금 바꿨습니다 · 최신 내용으로 갱신했습니다', CLOSED: res.detail === 'OLD_PROXY' ? (op.op === 'edit' ? '저장 서버가 옛 버전이라 지난 대회의 조 수정을 아직 못 받습니다 (관리자가 Apps Script 새 버전 배포 필요)' : '저장 서버가 옛 버전이라 지난 모임의 완료 표시를 아직 못 받습니다 (관리자가 Apps Script 새 버전 배포 필요)') : tourOp ? '지난 대회는 수정할 수 없습니다' : '지난 모임은 수정할 수 없습니다', NOSESSION: tourOp ? '대회 파일을 찾지 못했습니다' : '관리자가 아직 이 날짜를 만들지 않았습니다', INVALID: tourOp ? '저장할 수 없는 값입니다 (저장 서버가 옛 버전이면 대회를 아직 못 받습니다 — 관리자가 Apps Script 새 버전 배포)' : '저장할 수 없는 값입니다 (저장 서버가 옛 버전이면 조 조정을 아직 못 받습니다)', FULL: '참석 인원이 너무 많아 더 넣을 수 없습니다', BUSY: '지금 저장이 몰려 있습니다 · 잠시 후 다시 시도하세요', NOPROXY: '지금은 관리자만 저장할 수 있습니다', NETWORK: '연결에 실패했습니다 · 다시 시도하세요', GITHUB: '저장하지 못했습니다 · 잠시 후 다시 시도하세요' }[res.code] || ('저장 실패: ' + (res.code || '?'));
     const retryable = ['NETWORK', 'BUSY', 'GITHUB', 'NOPROXY'].includes(res.code);
     if (retryable && !W.pending.some((x) => wkSameTarget(x, op))) W.failed.push(op); // 재시도 대기 (같은 대상의 더 새로운 변경이 이미 큐에 있으면 옛 실패분은 버린다 — 새 변경이 그 내용을 포함)
     if (mine) { if (res.doc) wkAdopt(res.doc, res.rev); else if (!retryable) await wkLoadDoc(W.id, { quiet: true }); } // 거부된 변경은 서버 문서로 되돌린다 (현재 모임일 때만)
@@ -2095,7 +2096,7 @@
   function tourHeadHtml(doc, s) {
     const t = doc.tour; const past = wkClosed(doc); const canEdit = !past && wkCanWrite(); const archived = doc.status === 'closed' && !doc.deleted; const archOk = wkCanWrite() && wkArchOpen(doc) && !doc.deleted; const canArch = archOk && !archived && !!doc.schedule?.matches?.length;
     if (doc.deleted) return `<div class="tour-hero archived"><div class="tour-hero-top"><b class="tour-name">🏆 ${esc(t.name)}</b><span class="tag">목록에서 뺀 대회</span></div><div class="sub">이 대회는 목록에서 빠졌습니다 · 기록만 남아 있고 더 바꿀 수 없습니다</div></div>`;
-    const btns = [canEdit ? '<button type="button" class="small" id="tour-edit"><svg class="ic"><use href="#i-edit"/></svg>대회 수정</button>' : '', canEdit ? '<button type="button" class="small" id="tour-dup" title="이 대회와 같은 날짜·시간·코트로 이름만 다른 대회를 하나 더 만듭니다 (참가자도 가져올 수 있습니다)">➕ 같은 날 하나 더</button>' : '', canArch ? '<button type="button" class="small primary" id="tour-arch-on" title="점수·참가·대진을 잠그고 지난 대회로 옮깁니다 (대진표 비밀번호)">📦 결과 보관</button>' : '', archived && archOk ? '<button type="button" class="small" id="tour-arch-off" title="대회 후 7일 안에는 다시 열 수 있습니다 (대진표 비밀번호)">보관 취소</button>' : '', canEdit || (past && adminKey) ? '<button type="button" class="small danger-text" id="tour-del">대회 삭제</button>' : ''].filter(Boolean);
+    const btns = [canEdit ? '<button type="button" class="small" id="tour-edit"><svg class="ic"><use href="#i-edit"/></svg>대회 수정</button>' : '', canEdit ? '<button type="button" class="small" id="tour-dup" title="이 대회와 같은 날짜·시간·코트로 이름만 다른 대회를 하나 더 만듭니다 (참가자도 가져올 수 있습니다)">➕ 같은 날 하나 더</button>' : '', canArch ? '<button type="button" class="small primary" id="tour-arch-on" title="점수·참가·대진을 잠그고 지난 대회로 옮깁니다 (대진표 비밀번호)">📦 결과 보관</button>' : '', archived && archOk ? '<button type="button" class="small" id="tour-arch-off" title="대회 후 7일 안에는 다시 열 수 있습니다 (대진표 비밀번호)">보관 취소</button>' : '', wkCanWrite() ? '<button type="button" class="small danger-text" id="tour-del" title="대회 목록에서 뺍니다 — 지난 대회도 가능 (대진표 비밀번호)">대회 삭제</button>' : ''].filter(Boolean);
     return `<div class="tour-hero ${archived ? 'archived' : ''}"><div class="tour-hero-top"><b class="tour-name">🏆 ${esc(t.name)}</b><span class="tag type ${t.mode === 'team' ? 'mm' : 'fm'}">${t.mode === 'team' ? `팀전 ${t.teamCount}팀` : '개인전'}</span>${archived ? '<span class="tag arch">📦 결과 보관</span>' : past ? '<span class="tag">지난 대회</span>' : isToday(doc.date) ? '<span class="tag type fm">오늘</span>' : ''}</div>
       <div class="sub">${archived ? `결과를 보관했습니다${doc.archivedAt ? ` (${esc(new Date(doc.archivedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))})` : ''} · 점수·참가·대진은 더 바뀌지 않습니다` : `${t.mode === 'team' ? '팀 대 팀 복식 (양쪽 같은 종류) · 팀 순위와 개인 기록' : '파트너를 바꿔 가며 복식 · 개인 순위'} · 여복 ${s.minWomenDoubles || 0}경기 · 잡복 없음 · 지난 대회와 같은 조는 되도록 피함`}</div>
       ${btns.length ? `<div class="row">${btns.join('')}</div>` : ''}</div>`;
@@ -2324,6 +2325,7 @@
   const tourPlayed = (d) => Object.keys(d.results || {}).length > 0 || Object.keys(d.done || {}).length > 0 || d.status === 'closed'; // 점수·완료 표시가 있거나 결과를 보관한 대회 = 실제로 치른 대회
   /** 같은 날짜에 만든 대회가 여럿이면(이름을 달리해 만들어 둔 대진들) 실제로 치른 것만 남긴다. 그런 것이 없으면 대진이 있는 첫 대회 하나만 — 쓰지 않은 대진까지 지난 대진으로 세지 않게. docs = 세션·보관 문서 배열 (대회가 아닌 문서와 못 읽은 null 은 그대로 둔다) */
   function tourPlayedOnly(docs) {
+    docs = docs.filter((d) => !d || !d.deleted); /* 목록에서 뺀 대회는 세지 않는다 (목록이 낡은 기기에서도) */
     const groups = {}; for (const d of docs) if (d && TOUR_ID_RE.test(String(d.id || ''))) (groups[d.date] ??= []).push(d);
     const drop = new Set();
     for (const g of Object.values(groups)) { if (g.length < 2) continue; const withSch = g.filter((d) => d.schedule?.matches?.length).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); const pl = withSch.filter(tourPlayed); const keep = new Set((pl.length ? pl : withSch.slice(0, 1)).map((d) => d.id)); for (const d of g) if (!keep.has(d.id)) drop.add(d.id); }
@@ -3335,7 +3337,7 @@
     const venue = {}; for (const k of VENUE_FIELDS) venue[k] = String(fd.get('v_' + k) || '').trim();
     return { name, mode, teamCount, teamNames, venue, settings: clean };
   }
-  const TOUR_MSG = { AUTH: '대진표 비밀번호가 맞지 않습니다 · 다시 입력하세요', EXISTS: '같은 날짜에 같은 이름의 대회가 이미 있습니다 · 이름을 다르게 지어 주세요', OLDPROXY: '저장 서버(Apps Script)가 옛 버전이라 같은 날짜에 대회를 하나 더 만들 수 없습니다 · tools/gas-proxy/Code.gs 를 새 버전으로 배포한 뒤 다시 눌러 주세요', FULL: `같은 날짜에는 대회를 ${TOUR_PER_DAY}개까지 만들 수 있습니다 · 쓰지 않는 대회를 삭제하세요`, CLOSED: '지난 날짜의 대회는 만들거나 뺄 수 없습니다', INVALID: '저장 서버가 대회를 받지 못했습니다 — 저장 서버(Apps Script)가 옛 버전이면 관리자가 새 버전으로 배포해야 합니다', NOPROXY: '저장 서버가 연결되지 않아 지금은 관리자만 만들 수 있습니다', BUSY: '지금 저장이 몰려 있습니다 · 잠시 후 다시 시도하세요', NETWORK: '연결에 실패했습니다 · 다시 시도하세요', GITHUB: '저장하지 못했습니다 · 잠시 후 다시 시도하세요' };
+  const TOUR_MSG = { AUTH: '대진표 비밀번호가 맞지 않습니다 · 다시 입력하세요', EXISTS: '같은 날짜에 같은 이름의 대회가 이미 있습니다 · 이름을 다르게 지어 주세요', OLDPROXY: '저장 서버(Apps Script)가 옛 버전이라 같은 날짜에 대회를 하나 더 만들 수 없습니다 · tools/gas-proxy/Code.gs 를 새 버전으로 배포한 뒤 다시 눌러 주세요', FULL: `같은 날짜에는 대회를 ${TOUR_PER_DAY}개까지 만들 수 있습니다 · 쓰지 않는 대회를 삭제하세요`, CLOSED: '지난 날짜의 대회는 만들 수 없습니다', INVALID: '저장 서버가 대회를 받지 못했습니다 — 저장 서버(Apps Script)가 옛 버전이면 관리자가 새 버전으로 배포해야 합니다', NOPROXY: '저장 서버가 연결되지 않아 지금은 관리자만 만들 수 있습니다', BUSY: '지금 저장이 몰려 있습니다 · 잠시 후 다시 시도하세요', NETWORK: '연결에 실패했습니다 · 다시 시도하세요', GITHUB: '저장하지 못했습니다 · 잠시 후 다시 시도하세요' };
   async function tourFormSubmit(f) {
     const v = tourFormValue(f); if (!v) return; const btn = f.querySelector('button[type=submit]');
     if (f.dataset.kind === 'edit') {
@@ -3363,14 +3365,15 @@
       delete W.cache[res.doc.id]; tourIndexLocal(res.index, res.doc); toast(res.copied ? `'${v.name}' 대회를 만들었습니다 · 참가자 ${res.copied}명을 가져왔습니다` : `'${v.name}' 대회를 만들었습니다 · ${copyOk ? '가져올 참가자가 없어 새로 받습니다' : '이제 참가 신청을 받으세요'}`, 5000); tourOpen(res.doc.id); updateCoverTour();
     } finally { btn.disabled = false; btn.innerHTML = label; }
   }
-  /** 대회 목록에서 빼기 (파일은 남는다). 지난 대회는 관리자만 */
+  /** 대회 목록에서 빼기 (파일은 남는다). 지난 대회·보관한 대회도 대진표 비밀번호로 뺄 수 있다 (프록시 v10) */
   async function tourDelete(doc) {
-    const t = tourOf(doc); if (!t) return; if (wkClosed(doc) && !adminKey) return; const n = Object.keys(doc.attendance || {}).length;
-    if (!confirm(`'${t.name}' 대회를 목록에서 뺄까요?${n ? `\n참가 ${n}명·대진·점수 기록은 저장소 파일에 그대로 남습니다.` : ''}`)) return;
+    const t = tourOf(doc); if (!t || doc.deleted || !wkCanWrite()) return; const n = Object.keys(doc.attendance || {}).length; const nr = Object.keys(doc.results || {}).length; const played = tourPlayed(doc); /* 지난 대회·보관한 대회도 뺄 수 있다 (만들어만 두고 쓰지 않은 대회 정리). 점수가 있는 대회는 한 번 더 분명히 묻는다 */
+    if (!confirm(played ? `'${t.name}' 은(는) ${nr ? `점수가 기록된 경기 ${nr}개가 있는` : '완료 표시가 있거나 결과를 보관한'} 대회입니다.\n목록에서 빼면 지난 대회 목록과 기록 모아보기에서도 사라지고, 화면에서는 되돌릴 수 없습니다 (저장소 파일은 남습니다).\n정말 뺄까요?` : `'${t.name}' 대회를 목록에서 뺄까요?${n ? `\n참가 ${n}명${doc.schedule ? '·대진' : ''} 기록은 저장소 파일에 그대로 남습니다.` : ''}`)) return;
     if (!(await wkRequireAuth('tour'))) return;
-    const res = await tourPostOp({ op: 'tour-del', session: doc.id }); if (!res.ok) { if (res.code === 'AUTH') wkForgetKey(); toast(TOUR_MSG[res.code] || '빼지 못했습니다: ' + (res.code || '?'), 5000); return; }
-    delete W.cache[doc.id]; if (res.index) tourIndexLocal(res.index, null); else if (W.index) W.index.tours = (W.index.tours || []).filter((x) => x.id !== doc.id);
+    const res = await tourPostOp({ op: 'tour-del', session: doc.id }); if (!res.ok) { if (res.code === 'AUTH') wkForgetKey(); toast(res.code === 'CLOSED' ? '저장 서버가 옛 버전이라 지난 대회를 아직 빼지 못합니다 (관리자가 Apps Script 새 버전 배포 필요)' : TOUR_MSG[res.code] || '빼지 못했습니다: ' + (res.code || '?'), 6000); return; }
+    delete W.cache[doc.id]; if (R.recs) { R.recs = null; R.sel = null; const st = $('#wkr-status'); if (st) st.textContent = ''; renderRecords(); } /* 불러 둔 기록 모아보기는 비운다 (같은 날 다른 대회가 대신 세어질 수 있어 다시 불러오게) */ if (res.index) tourIndexLocal(res.index, null); else if (W.index) W.index.tours = (W.index.tours || []).filter((x) => x.id !== doc.id);
     W.failed = W.failed.filter((op) => op.session !== doc.id); W.pending = W.pending.filter((op) => op.session !== doc.id); if (res.doc && W.id === doc.id) wkAdopt(res.doc, res.rev); // 뺀 대회에 대한 옛 변경이 다시 보내져 되살아나지 않게
+    if (res.closedFile === false) { toast('목록에서는 뺐지만 대회 파일을 닫지 못했습니다 · 잠시 뒤 [대회 삭제]를 한 번 더 눌러 주세요', 7000); updateCoverTour(); return; }
     toast(`'${t.name}' 대회를 목록에서 뺐습니다`); tourClose(); updateCoverTour();
   }
   /** 대회 만들기·목록에서 빼기 전송: 로컬 = 모의 저장소, 운영 = 프록시(Code.gs tourPost), 관리자는 프록시가 옛 버전이거나 실패하면 자기 토큰으로 */
@@ -3382,12 +3385,11 @@
     if (adminKey) return tourLocalOp(full);
     return { ok: false, code: 'NOPROXY' };
   }
-  /** 프록시 없이 대회 op 적용 (로컬 모의 저장소·관리자 토큰) — Code.gs tourPost 와 같은 규칙 (관리자는 지난 대회도 뺄 수 있다) */
+  /** 프록시 없이 대회 op 적용 (로컬 모의 저장소·관리자 토큰) — Code.gs tourPost 와 같은 규칙 (지난 대회·보관한 대회도 뺄 수 있다) */
   async function tourLocalOp(body) {
     const now = new Date().toISOString();
     if (body.op === 'tour-del') {
       const id = String(body.session || ''); if (!TOUR_ID_RE.test(id)) return { ok: false, code: 'INVALID' };
-      const cur = await dataRead(`weekly/sessions/${id}.json`); if (cur && !cur.deleted && !adminKey && wkClosed(cur)) return { ok: false, code: 'CLOSED' };
       let index = null; const ok = await dataAdminUpdate('weekly/index.json', (c) => { index = tourIndexPut(c, null, id, now); return index; }, `대회 ${id} 목록에서 제외`);
       if (!ok && index) return { ok: false, code: 'GITHUB' }; // 이미 목록에 없으면 그대로 진행
       let doc = null; await dataAdminUpdate(`weekly/sessions/${id}.json`, (c) => { if (!c || typeof c !== 'object' || c.deleted) return null; c.status = 'closed'; c.deleted = true; c.rev = (c.rev | 0) + 1; c.updatedAt = now; doc = c; return c; }, `대회 ${id} 닫기 (목록에서 뺌)`); // 파일은 남기되 닫아 둔다 (Code.gs 와 같게)

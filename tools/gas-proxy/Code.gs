@@ -20,7 +20,7 @@
  *     value.copyFrom = 같은 날 다른 대회 id 이면 그 대회의 참가자(attendance)를 새 대회로 가져온다 (응답 copied = 가져온 인원)
  *     tour-set { session:'<날짜>t', base, value:{ name?, mode?, teamCount?, teamNames?, venue?, teams?, settings? } } → 대회 정보 수정 (시간·코트·방식·팀 수가 바뀌면 대진·완료·점수 비움)
  *     tour-archive { session:'<날짜>t', base, value:true|false } → 결과 보관(대회를 닫음)·보관 취소, 대회 후 7일 안 (대진이 있어야 보관)
- *     tour-del { op:'tour-del', session:'<날짜>t', key } → index.json tours 에서만 뺀다 (파일 보존, 마감 지난 대회는 거절). 대회의 set courtNames 도 비밀번호 필요
+ *     tour-del { op:'tour-del', session:'<날짜>t', key } → index.json tours 에서만 뺀다 (파일 보존, 지난 대회·보관한 대회도 가능). 대회의 set courtNames 도 비밀번호 필요
  *   edit: value = [{ id, aIds:[2], bIds:[2] }, …], prev? = { id: [aIds, bIds] } (최대 4경기, 같은 시간대 중복 금지, base=rev 필수, prev 와 현재 팀이 다르면 STALE, 완료 표시 유지)
  * 응답: { ok:true, rev, doc } | { ok:false, code:'INVALID'|'NOSESSION'|'CLOSED'|'STALE'|'FULL'|'BUSY'|'GITHUB'|'AUTH'|'EXISTS', rev?, doc? } (대회 op 는 성공 시 index 도 돌려준다, tour-create 는 copied 도)
  */
@@ -28,7 +28,7 @@ const CLUB = 'tennisweet';
 const WK_KEY_SHA = 'ff83ce9ab3243ef60ca56c1783ab4a0f909abae34203e9b699352e552107d9b6'; // 대진표 비밀번호 확인: 클라이언트가 보내는 열쇠 K = PBKDF2-SHA256(비밀번호, 'tennisweet-wk-key', 120000회)의 hex, 여기에는 SHA-256(K) 만 둔다. 공개된 코드(app.js·이 파일)만으로는 K 를 만들 수 없다 (옛 방식은 공개 검증값을 그대로 비교해 우회가 가능했다)
 const DONE_GRACE_DAYS = 7; // 완료 표시 유예 (모임 후 7일)
 const SCORE_MAX = 6; // 점수(게임 수) 상한 — app.js WK_SCORE_MAX 와 동일
-const PROXY_VERSION = 10; // 앱의 '연결 확인'이 비교하는 서버 코드 버전 (app.js PROXY_VERSION_NEED): 2 = 대진표 비밀번호 검사 + 완료 표시 7일 유예, 3 = 경기 기록(results.<mid> = {a,b} 0~6, 완료 자동), 4 = 코트 번호(set courtNames), 5 = 코트 예약(op courts → data/courts.json) + 인증을 열쇠(key) 해시 비교로 변경 + 시간대별 코트 번호(set courtNames 에 { 시: [번호] }), 6 = 참석의 양보 표시(y), 7 = 게스트 NTRP(lv), 8 = 대회(tour-create·tour-set·tour-del, index.json 의 tours), 9 = 같은 날짜에 대회 여러 개(id <날짜>t, t2 … t9 — 이름이 달라야 한다) + 참가자 가져오기(copyFrom), 10 = 대회 조 최종 수정(대회 후 7일까지 edit, 점수 유지)
+const PROXY_VERSION = 10; // 앱의 '연결 확인'이 비교하는 서버 코드 버전 (app.js PROXY_VERSION_NEED): 2 = 대진표 비밀번호 검사 + 완료 표시 7일 유예, 3 = 경기 기록(results.<mid> = {a,b} 0~6, 완료 자동), 4 = 코트 번호(set courtNames), 5 = 코트 예약(op courts → data/courts.json) + 인증을 열쇠(key) 해시 비교로 변경 + 시간대별 코트 번호(set courtNames 에 { 시: [번호] }), 6 = 참석의 양보 표시(y), 7 = 게스트 NTRP(lv), 8 = 대회(tour-create·tour-set·tour-del, index.json 의 tours), 9 = 같은 날짜에 대회 여러 개(id <날짜>t, t2 … t9 — 이름이 달라야 한다) + 참가자 가져오기(copyFrom), 10 = 대회 조 최종 수정(대회 후 7일까지 edit, 점수 유지) + 지난 대회도 목록에서 빼기(tour-del)
 const ID_RE = /^[A-Za-z0-9_:.-]{1,40}$/, TIME_RE = /^\d{2}:\d{2}$/, SESSION_RE = /^\d{4}-\d{2}-\d{2}(?:[a-z]|t[2-9])?$/, MID_RE = /^s\d{1,2}c\d{1,2}$/;
 function cfg() { const p = PropertiesService.getScriptProperties(); return { token: p.getProperty('GH_TOKEN'), owner: p.getProperty('OWNER') || 'koozinsong', repo: p.getProperty('REPO') || 'tennisweet', branches: (p.getProperty('BRANCHES') || 'main,gh-pages').split(',').map(function (b) { return b.trim(); }).filter(Boolean) }; }
 
@@ -93,11 +93,11 @@ function tourPost(body) {
     const main = c.branches[0]; const who = body.by ? ' by ' + String(body.by).slice(0, 20) : ''; const now = new Date().toISOString();
     if (body.op === 'tour-del') {
       const id = String(body.session || ''); if (!TOUR_ID_RE.test(id)) return out({ ok: false, code: 'INVALID' }); const path = 'data/weekly/sessions/' + id + '.json';
-      const cur = ghGet(c, path, main); if (cur && cur.json && !cur.json.deleted && closed(cur.json, null)) return out({ ok: false, code: 'CLOSED' }); // 지난 대회(기록)는 관리자만 뺄 수 있다
+      const cur = ghGet(c, path, main); // 지난 대회·보관한 대회도 대진표 비밀번호로 뺄 수 있다 (v10 — 만들어만 두고 쓰지 않은 대회 정리. 파일은 남는다)
       const r = tourIndexWrite(c, function (idx) { return tourIndexPut(idx, null, id, now); }, '대회 ' + id + ' 목록에서 제외' + who); if (!r.ok) return out({ ok: false, code: r.code, detail: r.detail });
       let doc = null; // 파일은 남기되 닫아 둔다 (옛 링크로 참가·수정이 이어지거나 수정이 목록을 되살리지 않게). 실패해도 목록에서는 빠졌다
       for (let attempt = 0; attempt < 3 && cur && cur.json && !doc; attempt++) { const f = attempt ? ghGet(c, path, main) : cur; if (!f || !f.json || typeof f.json !== 'object') break; const d = f.json; if (d.deleted) { doc = d; break; } d.status = 'closed'; d.deleted = true; d.rev = (d.rev | 0) + 1; d.updatedAt = now; const content = JSON.stringify(d, null, 1) + '\n'; const code = ghPut(c, path, content, f.sha, '대회 ' + id + ' 닫기 (목록에서 뺌)' + who, main); if (code === 200 || code === 201) { doc = d; try { CacheService.getScriptCache().put('s:' + id, JSON.stringify(d), 21600); } catch (err) {} for (let i = 1; i < c.branches.length; i++) { try { const cur2 = ghGet(c, path, c.branches[i]); ghPut(c, path, content, cur2 ? cur2.sha : null, '대회 ' + id + ' 닫기', c.branches[i]); } catch (err) {} } } else if (code !== 409 && code !== 422) break; }
-      return out(doc ? { ok: true, index: r.idx, rev: doc.rev, doc: doc } : { ok: true, index: r.idx });
+      return out(doc ? { ok: true, index: r.idx, rev: doc.rev, doc: doc } : { ok: true, index: r.idx, closedFile: !(cur && cur.json) }); // closedFile:false = 목록에서는 뺐지만 파일을 닫지 못했다 (다시 빼면 닫힌다)
     }
     const v = body.value && typeof body.value === 'object' ? body.value : {}; const date = String(v.date || '');
     if (!courtsDateOk(date, Date.now())) return out({ ok: false, code: 'INVALID' });
