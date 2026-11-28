@@ -3,7 +3,7 @@
  "id": "2026-11-26t",
  "date": "2026-11-26",
  "status": "open",
- "rev": 273,
+ "rev": 274,
  "tour": {
   "name": "2026년 동계 대회",
   "mode": "rotation",
@@ -272,7 +272,7 @@
     ],
     "bIds": [
      "p:k45yesm",
-     "p:nba8nn1"
+     "p:uzqomod"
     ]
    },
    {
@@ -284,7 +284,7 @@
      "p:t136ug1"
     ],
     "bIds": [
-     "p:uzqomod",
+     "p:nba8nn1",
      "p:ibws5ld"
     ]
    }
@@ -360,5 +360,5 @@
   }
  },
  "createdAt": "2026-11-09T04:27:12.347Z",
- "updatedAt": "2026-11-28T22:38:36.333Z"
+ "updatedAt": "2026-11-28T23:22:12.891Z"
 }

@@ -2,8 +2,8 @@
  "v": 1,
  "id": "2026-11-26t2",
  "date": "2026-11-26",
- "status": "open",
- "rev": 49,
+ "status": "closed",
+ "rev": 50,
  "tour": {
   "name": "2026년 동계 대회 (2)",
   "mode": "rotation",
@@ -299,5 +299,6 @@
  "done": {},
  "results": {},
  "createdAt": "2026-11-22T09:13:43.528Z",
- "updatedAt": "2026-11-25T22:13:03.257Z"
+ "updatedAt": "2026-11-28T23:23:51.425Z",
+ "deleted": true
 }

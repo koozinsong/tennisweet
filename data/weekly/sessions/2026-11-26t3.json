@@ -2,8 +2,8 @@
  "v": 1,
  "id": "2026-11-26t3",
  "date": "2026-11-26",
- "status": "open",
- "rev": 1,
+ "status": "closed",
+ "rev": 2,
  "tour": {
   "name": "2026년 동계 대회 (3)",
   "mode": "rotation",
@@ -131,5 +131,7 @@
  "schedule": null,
  "done": {},
  "results": {},
- "createdAt": "2026-11-22T09:15:51.428Z"
+ "createdAt": "2026-11-22T09:15:51.428Z",
+ "deleted": true,
+ "updatedAt": "2026-11-28T23:24:12.651Z"
 }
