@@ -130,7 +130,7 @@ ok('archive: weekly session → INVALID', call({ ...C, session: '2099-01-01', op
 const D2 = ymd(Date.now() + 20 * DAY); raw[IDX] = 'not json{';
 r = call({ ...C, op: 'tour-create', key: TEST_KEY, value: { ...NEW, date: D2 } }); ok('broken index → GITHUB, nothing written', r.code === 'GITHUB' && !store['data/weekly/sessions/' + D2 + 't.json'] && raw[IDX] === 'not json{');
 delete raw[IDX];
-ok('ping v9', (() => { const p = call({ ...C, session: '2000-01-01', op: 'ping' }); return p.ok && p.v === 9; })());
+ok('ping v10', (() => { const p = call({ ...C, session: '2000-01-01', op: 'ping' }); return p.ok && p.v === 10; })());
 // ---- 같은 날짜에 대회 여러 개 (v9): 첫 빈 자리 <날짜>t, t2 … t9 / 같은 날 같은 이름은 EXISTS / 참가자 가져오기(copyFrom) ----
 {
   const D3 = ymd(Date.now() + 40 * DAY); const P = (sfx) => 'data/weekly/sessions/' + D3 + sfx + '.json'; const mk = (name, extra) => call({ ...C, op: 'tour-create', key: TEST_KEY, value: { ...NEW, date: D3, name, ...(extra || {}) } });
@@ -218,8 +218,10 @@ ok('ping v9', (() => { const p = call({ ...C, session: '2000-01-01', op: 'ping' 
         show(t.tourPickSlot(S(t.tourIdsOf('2026-12-12').map((id, i) => [id, true, live('N' + i)])), 'Z')), // 가득 참
         show(t.tourPickSlot(S(t.tourIdsOf('2026-12-12').map((id, i) => [id, i !== 3, live('N' + i, i === 3 ? { deleted: true } : {})])), 'Z')), // 아홉 자리를 다 썼으면 목록에서 뺀 자리를 다시 쓴다
       ]); }
+    for (const [dt, keep] of [[ymd(Date.now() - 2 * DAY), true], [ymd(Date.now() - 2 * DAY), false], [ymd(Date.now()), false], [ymd(Date.now()), true], [ymd(Date.now() + 3 * DAY), true]]) for (const id of [dt + 't', dt]) { const e = { v: 1, id, date: dt, status: 'open', rev: 2, settings: {}, attendance: {}, schedule: { matches: [{ id: 's0c1', slot: 0, court: 1, aIds: ['p:a', 'p:b'], bIds: ['p:c', 'p:d'] }] }, done: { s0c1: true }, results: { s0c1: { a: 6, b: 1 } } }; const r = t.applyWeeklyOp(e, { op: 'edit', base: 2, value: [{ id: 's0c1', aIds: ['p:a', 'p:c'], bIds: ['p:b', 'p:d'] }], ...(keep ? { keep: true } : {}) }); out.push([r.ok ? 'ok' : r.code, e.schedule.matches[0].aIds.join(), JSON.stringify(e.results), JSON.stringify(e.done)]); } // 조 조정(edit): 대회 날이 지났으면 점수 유지, keep 은 지난 대회에서만
     return JSON.stringify(out); };
   const a = run(appCtx), b = run(gsCtx); ok('app.js ↔ Code.gs tour shared parity', a === b); if (a !== b) console.log('APP', a, '\nGS ', b);
+  { const e = JSON.parse(a).slice(-10); ok('parity: edit after the day keeps scores (tournament), weekly and same-day clear them, keep before day end → STALE', e[0].join('|') === 'ok|p:a,p:c|{"s0c1":{"a":6,"b":1}}|{"s0c1":true}' && e[2][0] === 'ok' && e[2][2] === e[0][2] && e[2][3] === e[0][3] && e[1][0] === 'STALE' && e[1][1] === 'p:a,p:b' && e[1][2] === e[0][2] && [3, 4, 5].every((i) => e[i][0] === 'ok' && e[i][1] === 'p:a,p:c' && e[i][2] === '{}' && e[i][3] === e[0][3]) && [6, 7, 8, 9].every((i) => e[i][0] === 'STALE' && e[i][1] === 'p:a,p:b' && e[i][2] === e[0][2])); }
   const j = JSON.parse(a); ok('parity: settings rejects', j.slice(1, 5).every((x) => x === null) && j[6] === null && j[7] === null && j[8] === null && j[9] === null && j[5].courtNames.join() === '1' && !j[5].courtNamesByHour);
   ok('parity: meta cleaning', j[10].name === 'a' && j[10].teamNames.join() === 'x,2팀,y' && j[10].venue.addr === '주소' && j[10].venue.name === '' && j[11] === null && j[12].teams === null && j[13] === null && j[14] === null);
   ok('parity: index put/no-op/remove', j[16].tours.length === 2 && j[16].tours[0].id === '2026-12-12t' && j[16].proxy === 'p' && j[17] === null && j[18].tours.length === 1 && j[19] === null && j[20].tours.length === 1);
@@ -242,6 +244,36 @@ ok('ping v9', (() => { const p = call({ ...C, session: '2000-01-01', op: 'ping' 
   ok('played-only: done mark or archived counts as played', ids([T('2026-11-26t', { done: { s0c1: true } }), T('2026-11-26t2'), T('2026-11-26t3', { status: 'closed' })]) === '2026-11-26t,2026-11-26t3');
   ok('played-only: none played → first with a draw only', ids([T('2026-11-26t2'), T('2026-11-26t', { schedule: null }), T('2026-11-26t3')]) === '2026-11-26t2');
   ok('played-only: other dates independent, unread (null) kept', ids([T('2026-11-26t'), T('2026-11-26t2'), null, T('2026-12-03t'), T('2026-12-03t2', { results: { x: 1 } })]) === '2026-11-26t,,2026-12-03t2');
+}
+// ---- 조 최종 수정: 대회 날이 지난 뒤 ~ 결과 보관 전 (대회 후 7일까지), 점수·완료 표시는 그대로 ----
+{
+  const P = (id) => 'data/weekly/sessions/' + id + '.json'; const MS = () => [{ id: 's0c1', slot: 0, court: 1, aIds: ['p:a', 'p:b'], bIds: ['p:c', 'p:d'] }, { id: 's0c2', slot: 0, court: 2, aIds: ['p:e', 'p:f'], bIds: ['p:g', 'p:h'] }];
+  const mkDoc = (id, date, extra) => { store[P(id)] = { v: 1, id, date, status: 'open', rev: 5, tour: { name: '수정 대회', mode: 'rotation', teamCount: 2, teamNames: ['1팀', '2팀'], venue: {}, teams: null }, settings: ST, attendance: {}, schedule: { seed: 1, gen: 1, matches: MS() }, done: { s0c1: true }, results: { s0c1: { a: 6, b: 3 }, s0c2: { a: 2, b: 6 } }, ...(extra || {}) }; delete (globalThis.__cache || {})['s:' + id]; return { ...C, session: id }; };
+  const SW = { value: [{ id: 's0c1', aIds: ['p:a', 'p:c'], bIds: ['p:b', 'p:d'] }], prev: { s0c1: [['p:a', 'p:b'], ['p:c', 'p:d']] } }; // 같은 코트 안에서 조 변경
+  const X2 = { value: [{ id: 's0c1', aIds: ['p:a', 'p:e'], bIds: ['p:c', 'p:d'] }, { id: 's0c2', aIds: ['p:b', 'p:f'], bIds: ['p:g', 'p:h'] }] }; // 다른 코트와 맞교환
+  const FID = ymd(Date.now() - 3 * DAY) + 't9'; const F = mkDoc(FID, ymd(Date.now() - 3 * DAY));
+  ok('late edit: no key → AUTH', call({ ...F, op: 'edit', base: 5, ...SW }).code === 'AUTH' && store[P(FID)].rev === 5);
+  let q = call({ ...F, op: 'edit', key: TEST_KEY, base: 5, ...SW });
+  ok('late edit: pairs change, scores and done kept', q.ok && q.doc.schedule.matches[0].aIds.join() === 'p:a,p:c' && q.doc.schedule.matches[0].bIds.join() === 'p:b,p:d' && q.doc.results.s0c1.a === 6 && q.doc.results.s0c1.b === 3 && q.doc.results.s0c2.b === 6 && q.doc.done.s0c1 === true);
+  q = call({ ...F, op: 'edit', key: TEST_KEY, base: store[P(FID)].rev, ...X2, value: [{ id: 's0c1', aIds: ['p:a', 'p:e'], bIds: ['p:b', 'p:d'] }, { id: 's0c2', aIds: ['p:c', 'p:f'], bIds: ['p:g', 'p:h'] }] });
+  ok('late edit: cross-court swap keeps both scores', q.ok && q.doc.results.s0c1.a === 6 && q.doc.results.s0c2.a === 2 && q.doc.schedule.matches[1].aIds.join() === 'p:c,p:f');
+  ok('late edit: same-slot duplicate still INVALID', call({ ...F, op: 'edit', key: TEST_KEY, base: store[P(FID)].rev, value: [{ id: 's0c1', aIds: ['p:a', 'p:g'], bIds: ['p:b', 'p:d'] }] }).code === 'INVALID');
+  ok('late edit: stale prev → STALE', call({ ...F, op: 'edit', key: TEST_KEY, base: store[P(FID)].rev, ...SW }).code === 'STALE');
+  ok('late: generate / attendance / tour-set still CLOSED', call({ ...F, op: 'generate', key: TEST_KEY, base: store[P(FID)].rev, value: null }).code === 'CLOSED' && call({ ...F, op: 'set', path: 'attendance.zz', value: { n: 'Z', g: 'M', from: '19:00', until: '22:00' } }).code === 'CLOSED' && call({ ...F, op: 'tour-set', key: TEST_KEY, base: store[P(FID)].rev, value: { name: 'x' } }).code === 'CLOSED');
+  const A = mkDoc(ymd(Date.now() - 3 * DAY) + 't8', ymd(Date.now() - 3 * DAY), { status: 'closed', archivedAt: 'x' });
+  ok('late edit: archived tournament → CLOSED', call({ ...A, op: 'edit', key: TEST_KEY, base: 5, ...SW }).code === 'CLOSED');
+  const O = mkDoc(ymd(Date.now() - 9 * DAY) + 't', ymd(Date.now() - 9 * DAY));
+  ok('late edit: more than 7 days after → CLOSED', call({ ...O, op: 'edit', key: TEST_KEY, base: 5, ...SW }).code === 'CLOSED');
+  const L = mkDoc(ymd(Date.now() - 7 * DAY) + 't', ymd(Date.now() - 7 * DAY));
+  ok('late edit: 7th day after still ok', call({ ...L, op: 'edit', key: TEST_KEY, base: 5, ...SW }).ok === true);
+  const X = mkDoc(ymd(Date.now() - 3 * DAY) + 't7', ymd(Date.now() - 3 * DAY), { deleted: true });
+  ok('late edit: removed tournament → CLOSED', call({ ...X, op: 'edit', key: TEST_KEY, base: 5, ...SW }).code === 'CLOSED');
+  const WD = ymd(Date.now() - 3 * DAY); const W = mkDoc(WD, WD, { tour: undefined });
+  ok('late edit: weekly meeting stays CLOSED', call({ ...W, op: 'edit', key: TEST_KEY, base: 5, ...SW }).code === 'CLOSED' && store[P(WD)].results.s0c1.a === 6);
+  const U = mkDoc(ymd(Date.now() + 5 * DAY) + 't9', ymd(Date.now() + 5 * DAY)); q = call({ ...U, op: 'edit', key: TEST_KEY, base: 5, ...SW });
+  ok('edit before the day is over: score of the changed match cleared (as before)', q.ok && !q.doc.results.s0c1 && q.doc.results.s0c2.b === 6 && q.doc.done.s0c1 === true);
+  const T0 = mkDoc(ymd(Date.now()) + 't9', ymd(Date.now())); q = call({ ...T0, op: 'edit', key: TEST_KEY, base: 5, ...SW });
+  ok('edit on the day: score of the changed match cleared (as before)', q.ok && !q.doc.results.s0c1);
 }
 for (const [name, pass] of results) console.log((pass ? 'PASS' : 'FAIL') + '  ' + name);
 process.exit(results.every(([, pass]) => pass) ? 0 : 1);

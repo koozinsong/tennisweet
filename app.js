@@ -1688,7 +1688,7 @@
       const next = ms.map((m) => ({ id: m.id, slot: m.slot, court: m.court, aIds: m.aIds.slice(), bIds: m.bIds.slice() }));
       for (const e of list) { const m = e && next.find((x) => x.id === e.id); if (!m || ![e.aIds, e.bIds].every((a) => Array.isArray(a) && a.length === 2 && a.every(okId))) return { code: 'INVALID' }; if (new Set([...e.aIds, ...e.bIds]).size !== 4) return { code: 'INVALID' }; m.aIds = [e.aIds[0], e.aIds[1]]; m.bIds = [e.bIds[0], e.bIds[1]]; }
       for (const e of list) { const m = next.find((x) => x.id === e.id); const seen = new Set(); for (const x of next) { if (x.slot !== m.slot) continue; for (const id of [...x.aIds, ...x.bIds]) { if (seen.has(id)) return { code: 'INVALID' }; seen.add(id); } } }
-      doc.schedule.matches = next; doc.results = doc.results || {}; for (const e of list) delete doc.results[e.id]; // 조가 바뀐 경기의 점수는 지운다 (완료 표시는 그대로)
+      const late = TOUR_ID_RE.test(String(doc.id || '')) && Date.parse(String(doc.date) + 'T00:00:00+09:00') + 86400000 <= Date.now(); if (op.keep && !late) return { code: 'STALE' }; /* '점수 유지'(keep)로 보낸 조 최종 수정은 받는 쪽도 대회 날이 지났다고 볼 때만 적용한다 (기기 시계가 앞서 있어도 점수를 지우지 않게) */ doc.schedule.matches = next; doc.results = doc.results || {}; if (!late) for (const e of list) delete doc.results[e.id]; // 조가 바뀐 경기의 점수는 지운다 (완료 표시는 그대로). 대회 날이 지난 뒤의 조 최종 수정은 점수도 그대로 둔다 (실제로 뛴 조로 바로잡는 것)
     } else if (op.op === 'tour-set') { // 대회 정보 수정 (대진표 비밀번호): 이름·방식·팀 수·팀 이름·회식·팀 구성·시간·코트. 시간·코트·방식·팀 수가 바뀌면 대진·완료·점수를 비운다 (팀 구성·이름·회식만 바꾸면 그대로)
       if (!TOUR_ID_RE.test(String(doc.id || '')) || !doc.tour || typeof doc.tour !== 'object') return { code: 'INVALID' };
       if ((op.base | 0) !== (doc.rev | 0)) return { code: 'STALE' };
@@ -1837,7 +1837,7 @@
     if (ok && written) wkFresh[path] = { v: JSON.parse(JSON.stringify(written)), t: Date.now() };
     return ok;
   }
-  const PROXY_VERSION_NEED = 9; // 이 앱이 기대하는 프록시 코드 버전 (Code.gs PROXY_VERSION): 2 = 비밀번호 검사 + 완료 표시 7일 유예, 3 = 경기 기록(results), 4 = 코트 번호(courtNames), 5 = 코트 예약(op courts → data/courts.json), 6 = 참석의 양보 표시(y), 7 = 게스트 NTRP(lv), 8 = 대회(tour-create·tour-set·tour-archive·tour-del, index.json 의 tours), 9 = 같은 날짜에 대회 여러 개(id <날짜>t, t2 … t9) + 참가자 가져오기(copyFrom)
+  const PROXY_VERSION_NEED = 10; // 이 앱이 기대하는 프록시 코드 버전 (Code.gs PROXY_VERSION): 2 = 비밀번호 검사 + 완료 표시 7일 유예, 3 = 경기 기록(results), 4 = 코트 번호(courtNames), 5 = 코트 예약(op courts → data/courts.json), 6 = 참석의 양보 표시(y), 7 = 게스트 NTRP(lv), 8 = 대회(tour-create·tour-set·tour-archive·tour-del, index.json 의 tours), 9 = 같은 날짜에 대회 여러 개(id <날짜>t, t2 … t9) + 참가자 가져오기(copyFrom), 10 = 대회 조 최종 수정(대회 후 7일까지 edit, 점수 유지)
   const WK_PW_HASH = '121986baa49d856d62d3d3b3596650f8b7bad4d0c66f3cdece9adeaa0597985b'; // 대진표 비밀번호 검증값 = PBKDF2-SHA256(비밀번호, 'tennisweet-wk-verify', 120000회). 이 기기에서 비밀번호가 맞는지 확인하는 용도 (공개 값이라 서버 인증에는 쓰지 않는다 — 서버는 WK_KEY_STORE 의 열쇠를 확인). 비밀번호 평문은 코드 어디에도 없다
   const WK_AUTH_KEY = 'tennisweet.wk.auth'; // (옛 방식) 검증값 저장 자리 — 이제 쓰지 않고, 남아 있으면 지운다
   const WK_KEY_STORE = 'tennisweet.wk.key'; // 이 기기에서 비밀번호를 맞추면 저장하는 '열쇠' = PBKDF2-SHA256(비밀번호, 'tennisweet-wk-key', 120000회). 서버(Code.gs)는 SHA-256(열쇠)만 알고 있어, 공개된 코드만으로는 열쇠를 만들 수 없다
@@ -1869,7 +1869,9 @@
   const wkClosed = (doc) => doc?.status === 'closed' || (isFinite(wkDayStart(doc)) && wkDayStart(doc) + 86400000 <= Date.now());
   const wkDoneOpen = (doc) => doc?.status !== 'closed' && !(isFinite(wkDayStart(doc)) && wkDayStart(doc) + 86400000 * (1 + WK_DONE_GRACE_DAYS) <= Date.now()); // 완료 표시 가능 (Code.gs closed() 와 동일 규칙)
   const wkArchOpen = (doc) => !(isFinite(wkDayStart(doc)) && wkDayStart(doc) + 86400000 * (1 + WK_DONE_GRACE_DAYS) <= Date.now()); // 대회 결과 보관·보관 취소: 대회 후 7일까지 (닫힌 대회도 보관 취소는 가능)
-  const wkOpAllowed = (doc, op) => (op?.op === 'tour-archive' ? wkArchOpen(doc) : op?.op === 'set' && /^(done|results)\./.test(String(op.path || '')) ? wkDoneOpen(doc) : !wkClosed(doc)); // 완료 표시·점수는 7일 유예 // 모임 다음날 0시(KST)부터 읽기 전용
+  const wkFixOpen = (doc) => TOUR_ID_RE.test(String(doc?.id || '')) && !doc.deleted && wkClosed(doc) && wkDoneOpen(doc) && !!doc.schedule?.matches?.length; /* 대회 조 최종 수정: 대회 날이 지난 뒤 ~ 결과 보관 전(대회 후 7일까지). 점수·완료 표시는 그대로 (Code.gs closed() 와 동일 규칙) */
+  const wkEditOpen = (doc) => !wkClosed(doc) || wkFixOpen(doc); /* 조 조정 가능 */
+  const wkOpAllowed = (doc, op) => (op?.op === 'tour-archive' ? wkArchOpen(doc) : op?.op === 'edit' ? wkEditOpen(doc) : op?.op === 'set' && /^(done|results)\./.test(String(op.path || '')) ? wkDoneOpen(doc) : !wkClosed(doc)); // 완료 표시·점수는 7일 유예 // 모임 다음날 0시(KST)부터 읽기 전용
   /** 멤버 쓰기: 프록시에 작업 1건 전송 (로컬은 모의 저장소에 직접 적용) */
   async function proxySend(op) {
     if (WK_MOCK) {
@@ -1993,7 +1995,7 @@
     const full = { v: 1, club: 'tennisweet', session: W.id, by: W.me || '', ...op };
     W.failed = W.failed.filter((x) => !wkSameTarget(full, x)); // 옛 실패분이 나중에 다시 얹히거나 재전송돼 최신 편집을 되돌리지 않도록
     W.pending.push(full); // 서버가 확인할 때까지 보관 (뒤 요청이 성공해도 앞 실패분이 사라지지 않도록)
-    if (W.doc) { const d = JSON.parse(JSON.stringify(W.doc)); const r = applyWeeklyOp(d, full); if (r.ok) { W.doc = d; renderWeeklyView(); } }
+    if (W.doc) { const d = JSON.parse(JSON.stringify(W.doc)); const r = applyWeeklyOp(d, full); if (r.ok) { W.doc = d; delete W.cache[d.id]; renderWeeklyView(); } }
     const p = wkQueue.then(() => wkSendNow(full)); wkQueue = p.catch(() => {}); return p;
   }
   async function wkSendNow(op) {
@@ -2003,7 +2005,7 @@
     if (wkNeedsKey(op)) { op.auth = WK_PW_HASH; const k = wkAuthKey(); if (k) op.key = k; else delete op.key; } // key = 대진표 비밀번호에서 만든 열쇠 (서버 v5 가 해시로 확인). auth 는 옛 서버(v4 이하)용
     let res = await proxySend(op);
     for (let k = 0; k < 2 && res.code === 'STALE' && op.op === 'edit' && op.prev && res.doc; k++) { // 그사이 다른 변경(완료 표시 등)이 있어도 내가 고친 경기가 그대로면 최신 rev 로 다시 보낸다
-      const cur = res.doc.schedule && res.doc.schedule.matches || []; const same = Object.entries(op.prev).every(([id, [a, b]]) => { const m = cur.find((x) => x.id === id); return m && m.aIds.join() === a.join() && m.bIds.join() === b.join(); });
+      const cur = res.doc.schedule && res.doc.schedule.matches || []; const same = Object.entries(op.prev).every(([id, [a, b]]) => { const m = cur.find((x) => x.id === id); return m && m.aIds.join() === a.join() && m.bIds.join() === b.join() && (!op.seen || JSON.stringify([res.doc.results?.[id] || null, !!res.doc.done?.[id]]) === op.seen[id]); }); /* 점수를 남기는 조 최종 수정은 그 경기의 점수·완료도 내가 본 그대로일 때만 다시 보낸다 */
       if (!same) break; op.base = res.doc.rev | 0; res = await proxySend(op);
     }
     W.busy = false;
@@ -2012,7 +2014,7 @@
     if (res.ok) { if (op.op === 'generate' && op.value) wkTypesSave({ id: op.session, schedule: op.value }, null); /* 고르던 경기 종류는 이제 대진에 기록돼 있다 (거절되면 남겨 둔다) */ if ((op.op === 'tour-set' || op.op === 'tour-archive') && res.doc) tourIndexLocal(res.index, res.doc); if (res.doc && mine) wkAdopt(res.doc, res.rev); W.lastMsg = '저장됨 · ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }); renderWeeklyView(); wkUpdateCover(); return true; }
     if (res.code === 'AUTH') { wkForgetKey(); W.adjust = false; W.pick = null; W.teamEdit = false; } // 서버가 거부한 검증값은 버리고 다음에 다시 묻는다
     const tourOp = TOUR_ID_RE.test(String(op.session));
-    const msg = { AUTH: '대진표 비밀번호가 맞지 않습니다 · 다시 입력하세요', EXISTS: '같은 날짜에 같은 이름의 대회가 있습니다 · 이름을 다르게 지어 주세요', STALE: '다른 분이 방금 바꿨습니다 · 최신 내용으로 갱신했습니다', CLOSED: res.detail === 'OLD_PROXY' ? '저장 서버가 옛 버전이라 지난 모임의 완료 표시를 아직 못 받습니다 (관리자가 Apps Script 새 버전 배포 필요)' : tourOp ? '지난 대회는 수정할 수 없습니다' : '지난 모임은 수정할 수 없습니다', NOSESSION: tourOp ? '대회 파일을 찾지 못했습니다' : '관리자가 아직 이 날짜를 만들지 않았습니다', INVALID: tourOp ? '저장할 수 없는 값입니다 (저장 서버가 옛 버전이면 대회를 아직 못 받습니다 — 관리자가 Apps Script 새 버전 배포)' : '저장할 수 없는 값입니다 (저장 서버가 옛 버전이면 조 조정을 아직 못 받습니다)', FULL: '참석 인원이 너무 많아 더 넣을 수 없습니다', BUSY: '지금 저장이 몰려 있습니다 · 잠시 후 다시 시도하세요', NOPROXY: '지금은 관리자만 저장할 수 있습니다', NETWORK: '연결에 실패했습니다 · 다시 시도하세요', GITHUB: '저장하지 못했습니다 · 잠시 후 다시 시도하세요' }[res.code] || ('저장 실패: ' + (res.code || '?'));
+    const msg = { AUTH: '대진표 비밀번호가 맞지 않습니다 · 다시 입력하세요', EXISTS: '같은 날짜에 같은 이름의 대회가 있습니다 · 이름을 다르게 지어 주세요', STALE: '다른 분이 방금 바꿨습니다 · 최신 내용으로 갱신했습니다', CLOSED: res.detail === 'OLD_PROXY' ? (op.op === 'edit' ? '저장 서버가 옛 버전이라 지난 대회의 조 수정을 아직 못 받습니다 (관리자가 Apps Script 새 버전 배포 필요)' : '저장 서버가 옛 버전이라 지난 모임의 완료 표시를 아직 못 받습니다 (관리자가 Apps Script 새 버전 배포 필요)') : tourOp ? '지난 대회는 수정할 수 없습니다' : '지난 모임은 수정할 수 없습니다', NOSESSION: tourOp ? '대회 파일을 찾지 못했습니다' : '관리자가 아직 이 날짜를 만들지 않았습니다', INVALID: tourOp ? '저장할 수 없는 값입니다 (저장 서버가 옛 버전이면 대회를 아직 못 받습니다 — 관리자가 Apps Script 새 버전 배포)' : '저장할 수 없는 값입니다 (저장 서버가 옛 버전이면 조 조정을 아직 못 받습니다)', FULL: '참석 인원이 너무 많아 더 넣을 수 없습니다', BUSY: '지금 저장이 몰려 있습니다 · 잠시 후 다시 시도하세요', NOPROXY: '지금은 관리자만 저장할 수 있습니다', NETWORK: '연결에 실패했습니다 · 다시 시도하세요', GITHUB: '저장하지 못했습니다 · 잠시 후 다시 시도하세요' }[res.code] || ('저장 실패: ' + (res.code || '?'));
     const retryable = ['NETWORK', 'BUSY', 'GITHUB', 'NOPROXY'].includes(res.code);
     if (retryable && !W.pending.some((x) => wkSameTarget(x, op))) W.failed.push(op); // 재시도 대기 (같은 대상의 더 새로운 변경이 이미 큐에 있으면 옛 실패분은 버린다 — 새 변경이 그 내용을 포함)
     if (mine) { if (res.doc) wkAdopt(res.doc, res.rev); else if (!retryable) await wkLoadDoc(W.id, { quiet: true }); } // 거부된 변경은 서버 문서로 되돌린다 (현재 모임일 때만)
@@ -2342,7 +2344,7 @@
     const H = { partner: {}, opp: {}, mate: {}, n: 0, failed: 0 }; const key = (a, b) => (a < b ? a + '|' + b : b + '|' + a); const add = (o, k, v) => (o[k] = (o[k] || 0) + v);
     let events = T.index?.events; if (!events) { try { const raw = await archRead('archive/index.json'); events = Array.isArray(raw?.events) ? raw.events : []; } catch { events = []; } }
     const list = [...(W.index?.tours || []).filter((t) => t.id !== doc.id && t.date < doc.date).map((t) => ({ ses: true, id: t.id, date: t.date })), ...events.filter((e) => e && ARCH_RE.test(String(e.id || '')) && /^\d{4}-\d{2}-\d{2}$/.test(String(e.date || '')) && e.date < doc.date).map((e) => ({ ses: false, id: e.id, date: e.date }))].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).filter((x, i, arr) => new Set(arr.slice(0, i + 1).map((y) => y.date)).size <= TOUR_HIST_MAX); // 최근 6개 날짜까지 (같은 날짜에 이름을 달리해 만든 대회가 여럿일 수 있어 날짜 수로 자른다 — 그 날짜의 대회는 모두 읽어야 '치른 대회'를 가릴 수 있다)
-    const docs0 = await Promise.all(list.map(async (x) => { const late = new Promise((r) => setTimeout(() => r(null), 5000)); try { if (x.ses) { if (W.cache[x.id]) return W.cache[x.id]; let d = await Promise.race([dataRead(`weekly/sessions/${x.id}.json`), late]); if (d) { d = assertWeekly(d); W.cache[x.id] = d; } return d; } const d = await Promise.race([archRead(`archive/${x.id}.json`), late]); return d ? assertArchive(d) : null; } catch { return null; } }));
+    const docs0 = await Promise.all(list.map(async (x) => { const late = new Promise((r) => setTimeout(() => r(null), 5000)); try { if (x.ses) { if (W.id === x.id && W.doc) return W.doc; if (W.cache[x.id]) return W.cache[x.id]; let d = await Promise.race([dataRead(`weekly/sessions/${x.id}.json`), late]); if (d) { d = assertWeekly(d); W.cache[x.id] = d; } return d; } const d = await Promise.race([archRead(`archive/${x.id}.json`), late]); return d ? assertArchive(d) : null; } catch { return null; } }));
     const docs = tourPlayedOnly(docs0); // 같은 날짜에 여럿이면 실제로 치른 대회만
     let rank = 0;
     for (const d of docs) {
@@ -2512,7 +2514,7 @@
   }
   const wkSlotStatus = (t0, t1) => { const now = new Date(); const cur = now.getHours() * 60 + now.getMinutes(); return cur >= t0 && cur < t1 ? 'live' : cur >= t1 ? 'past' : ''; };
   function wkCardHtml(m, doc, done, closed, s) {
-    const adj = !closed && wkCanWrite() && !!W.adjust; const pk = adj && W.pick && W.pick.mid === m.id ? W.pick : null; // 조정 모드(W.adjust, 비밀번호 확인 뒤 '조 조정' 버튼): 모든 카드의 이름이 버튼이 된다
+    const adj = (!closed || wkFixOpen(doc)) && wkCanWrite() && !!W.adjust; const pk = adj && W.pick && W.pick.mid === m.id ? W.pick : null; // 조정 모드(W.adjust, 비밀번호 확인 뒤 '조 조정' 버튼): 모든 카드의 이름이 버튼이 된다
     const nm = (x, side, idx) => { const a = doc.attendance[x.slice(2)]; const inner = `<span class="${a ? (a.guest ? 'gname ' : 'pname ') + (a.g === 'F' ? 'f' : 'm') : ''}">${esc(wkName(doc, x.slice(2)))}</span>`; return adj ? `<button type="button" class="nm-btn ${pk && pk.side === side && pk.idx === idx ? 'sel' : ''}" data-wk-pick="${esc(m.id)}|${side}|${idx}">${inner}</button>` : inner; }; const g = (x) => (doc.attendance[x.slice(2)]?.g === 'F' ? 'F' : 'M');
     const ta = [g(m.aIds[0]), g(m.aIds[1])].sort().join(''), tb = [g(m.bIds[0]), g(m.bIds[1])].sort().join('');
     const code = ta === tb ? ta.toLowerCase() : 'mix'; const label = ta === tb ? TYPE_LABEL[ta] : '잡복';
@@ -2538,12 +2540,14 @@
       <div class="mbody"><div class="side ${winA ? 'w' : ''}">${teamTag(m.aIds)}<div><b>${nm(m.aIds[0], 'a', 0)}</b> · <b>${nm(m.aIds[1], 'a', 1)}</b></div></div><div class="vs" aria-hidden="true"></div><div class="side ${winB ? 'w' : ''}">${teamTag(m.bIds)}<div><b>${nm(m.bIds[0], 'b', 0)}</b> · <b>${nm(m.bIds[1], 'b', 1)}</b></div></div></div>${scoreEd}${picker}</div>`;
   }
   function wkScheduleHtml(doc, s, closed) {
-    let html = ''; const att = wkAttendees(doc); const sch = doc.schedule; const today = isToday(doc.date); const tour = tourOf(doc); const team = tour?.mode === 'team'; const word = tour ? '대회' : '모임';
-    if (sch || !closed) html += `<div class="wk-title"><svg class="genie" aria-hidden="true"><use href="#i-genie"/></svg><div><h3>대진표</h3><span class="sub">${sch ? (W.adjust && !closed ? (team ? '이름을 누르고 자리를 바꿀 같은 팀 사람을 고르세요 (다른 코트 = 맞교환, 쉬는 사람 = 교체) · 끝나면 조정 완료' : '이름을 누르고 자리를 바꿀 사람을 고르세요 (같은 코트 상대편 = 조 변경, 다른 코트 = 맞교환, 쉬는 사람 = 교체) · 끝나면 조정 완료') : !closed ? '카드를 누르면 완료 표시, 점수 버튼으로 기록 · 조 조정과 다시 섞기는 대진표 비밀번호' : wkDoneOpen(doc) && wkCanWrite() ? `지난 ${word} · 완료 표시와 점수 기록은 ${word} 후 ${WK_DONE_GRACE_DAYS}일까지` : `지난 ${word}의 대진입니다`) : team ? '참가자가 모이면 팀 대 팀으로 지니가 짜 드립니다' : '참석이 모이면 지니가 골고루 섞어 드립니다'}</span></div></div>`;
+    let html = ''; const att = wkAttendees(doc); const sch = doc.schedule; const today = isToday(doc.date); const tour = tourOf(doc); const team = tour?.mode === 'team'; const word = tour ? '대회' : '모임'; const fix = closed && wkCanWrite() && wkFixOpen(doc); /* 지난 대회의 조 최종 수정 (결과 보관 전) */
+    if (sch || !closed) html += `<div class="wk-title"><svg class="genie" aria-hidden="true"><use href="#i-genie"/></svg><div><h3>대진표</h3><span class="sub">${sch ? (W.adjust && (!closed || fix) ? (team ? '이름을 누르고 자리를 바꿀 같은 팀 사람을 고르세요 (다른 코트 = 맞교환, 쉬는 사람 = 교체) · 끝나면 조정 완료' : '이름을 누르고 자리를 바꿀 사람을 고르세요 (같은 코트 상대편 = 조 변경, 다른 코트 = 맞교환, 쉬는 사람 = 교체) · 끝나면 조정 완료') : !closed ? '카드를 누르면 완료 표시, 점수 버튼으로 기록 · 조 조정과 다시 섞기는 대진표 비밀번호' : wkDoneOpen(doc) && wkCanWrite() ? `지난 ${word} · 완료 표시와 점수 기록은 ${word} 후 ${WK_DONE_GRACE_DAYS}일까지${fix ? ' · 실제로 뛴 조가 달랐다면 결과 보관 전에 조 최종 수정' : ''}` : `지난 ${word}의 대진입니다`) : team ? '참가자가 모이면 팀 대 팀으로 지니가 짜 드립니다' : '참석이 모이면 지니가 골고루 섞어 드립니다'}</span></div></div>`;
     if (!closed) {
       const stale = sch && wkSchHash(sch) !== wkInputHash(doc); const fromSlot = wkFromSlot(doc, s); const left = fromSlot < maxSlots(s); const tyNow = wkTypesOf(doc); const typesOpen = W.typesOpen ?? !!tyNow;
       if (!sch) html += `<div class="row wk-gen"><button id="wk-gen" class="primary big" ${att.length < 4 ? 'disabled' : ''}><svg class="ic"><use href="#i-ball"/></svg>대진 생성</button><span class="hint">${att.length < 4 ? `4명 이상 ${tour ? '참가' : '참석'}하면 만들 수 있습니다.` : tour ? `${team ? '팀 대 팀으로' : '파트너를 바꿔 가며'} 시간대별 대진을 만듭니다 (여복 ${s.minWomenDoubles || 0}경기 · 잡복 없음 · 지난 대회와 같은 조는 되도록 피함). 참가가 같으면 누가 눌러도 같은 판이 나옵니다.` : '참석한 사람으로 시간대별 대진을 만듭니다. 참석과 경기 종류가 같으면 누가 눌러도 같은 판이 나오고, 모두의 화면에 뜹니다.'}</span></div>${att.length >= 4 && !tour ? wkTypesHtml(doc) : ''}`;
       else html += `<div class="row wk-gen"><span class="sub">대진 #${sch.seed}${sch.gen > 1 ? ` (${sch.gen}번째)` : ''}${sch.by ? ' · ' + esc(wkName(doc, sch.by)) : ''}${sch.at ? ' · ' + new Date(sch.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</span>${stale ? `<span class="warn">${team ? '참가·팀이 바뀌었습니다' : tour ? '참가가 바뀌었습니다' : '참석이 바뀌었습니다'}</span>` : ''}${stale && left ? `<button id="wk-regen-left" class="primary">${fromSlot > 0 ? '남은 시간대 다시 짜기' : '대진 다시 만들기'}</button>` : ''}<button id="wk-adjust" class="small ${W.adjust ? 'on' : ''}"><svg class="ic"><use href="#i-edit"/></svg>${W.adjust ? '조정 완료' : '조 조정'}</button><button id="wk-reshuffle" class="small" ${W.adjust ? 'disabled' : ''}>다시 섞기</button>${W.adjust || tour ? '' : `<button id="wk-types-toggle" class="small ${typesOpen ? 'on' : ''}" aria-expanded="${typesOpen ? 'true' : 'false'}">경기 종류${tyNow ? ` ${WK_TYPES.filter(([c]) => tyNow[c]).length}/${WK_TYPES.length}` : ''}</button>`}</div>${!W.adjust && typesOpen && !tour ? wkTypesHtml(doc) : ''}`;
+    } else if (fix) { /* 대회 날이 지난 뒤: 조만 바로잡는다 (점수·완료 표시는 그대로, 다시 섞기·재생성 없음) */
+      html += `<div class="row wk-gen"><button id="wk-adjust" class="small ${W.adjust ? 'on' : ''}"><svg class="ic"><use href="#i-edit"/></svg>${W.adjust ? '조정 완료' : '조 최종 수정'}</button><span class="hint">실제로 뛴 조가 대진표와 달랐다면 결과 보관 전에 바로잡으세요 · 점수와 완료 표시는 그대로 둡니다 (대진표 비밀번호)</span></div>`;
     }
     if (sch) {
       const ms = [...sch.matches].sort((a, b) => a.slot - b.slot || a.court - b.court); const rc = wkRuleCheck(doc, s, ms);
@@ -2956,7 +2960,7 @@
   }
   async function recLoadAll() {
     const out = []; const ids = [...new Set([...(W.index?.past || []), ...wkSessions().map((x) => x.id)])].filter((id) => !TOUR_ID_RE.test(id) && id.slice(0, 10) < ymdOf()).sort().slice(-REC_MAX_SESSIONS); // 오늘 이전(끝난) 정기 모임 최근 12회만 — 오늘 모임은 아직 진행 중이라 제외. 끝난 모임은 보통 목록에서 빠져 past 에 있다
-    { const tds = []; for (const t of (W.index?.tours || []).filter((x) => x.date < ymdOf())) { let d = W.cache[t.id]; if (!d) { d = await dataRead(`weekly/sessions/${t.id}.json`); if (d) { try { d = assertWeekly(d); } catch { d = null; } } if (d) W.cache[t.id] = d; } if (d?.schedule?.matches?.length) tds.push(d); } for (const d of tourPlayedOnly(tds)) out.push(recFromDoc('tour', d.id, d)); } // 멤버가 만든 대회 (세션 파일) — 같은 날짜에 여럿이면 실제로 치른 것만
+    { const tds = []; for (const t of (W.index?.tours || []).filter((x) => x.date < ymdOf())) { let d = W.id === t.id && W.doc ? W.doc : W.cache[t.id]; if (!d) { d = await dataRead(`weekly/sessions/${t.id}.json`); if (d) { try { d = assertWeekly(d); } catch { d = null; } } if (d) W.cache[t.id] = d; } if (d?.schedule?.matches?.length) tds.push(d); } for (const d of tourPlayedOnly(tds)) out.push(recFromDoc('tour', d.id, d)); } // 멤버가 만든 대회 (세션 파일) — 같은 날짜에 여럿이면 실제로 치른 것만
     for (const id of ids) { let d = W.id === id && W.doc ? W.doc : W.cache[id]; if (!d) { d = await dataRead(`weekly/sessions/${id}.json`); if (d) { try { d = assertWeekly(d); } catch { d = null; } } if (d) W.cache[id] = d; } if (d?.schedule?.matches?.length) out.push(recFromDoc('weekly', id, d)); }
     const aidx = T.index || (await archRead('archive/index.json')); for (const e of (aidx?.events || [])) { if (!e?.id || !/^[A-Za-z0-9_-]{1,40}$/.test(e.id)) continue; const d = await archRead(`archive/${e.id}.json`); if (d?.schedule?.matches?.length) out.push(recFromDoc('tour', e.id, d)); }
     return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)); // 최근 순
@@ -3019,10 +3023,10 @@
     if (t.closest('#wk-types-toggle')) { W.typesOpen = !(W.typesOpen ?? !!(W.doc && wkTypesOf(W.doc))); renderWeeklyView(); return; }
     { const b = t.closest('[data-wk-type]'); if (b && W.doc) { const ty = wkTypesOf(W.doc); const on = WK_TYPES.map(([c]) => c).filter((c) => !ty || ty[c]); const c = b.dataset.wkType; const next = on.includes(c) ? on.filter((x) => x !== c) : WK_TYPES.map(([k]) => k).filter((k) => k === c || on.includes(k)); if (!next.length) { toast('경기 종류를 하나 이상 남겨 주세요'); return; } if (W.typesOpen == null) W.typesOpen = true; wkTypesSave(W.doc, next); renderWeeklyView(); return; } }
     const fb = t.closest('[data-wk-filter]'); if (fb) { W.filter = fb.dataset.wkFilter; renderWeeklyView(); return; }
-    if (t.closest('#wk-adjust')) { if (W.adjust) { W.adjust = false; W.pick = null; renderWeeklyView(); return; } if (!W.doc || wkClosed(W.doc) || !wkCanWrite()) return; if (!(await wkRequireAuth())) return; W.adjust = true; W.pick = null; renderWeeklyView(); return; } // 비밀번호 한 번 → 여러 조를 고친 뒤 '조정 완료'
+    if (t.closest('#wk-adjust')) { if (W.adjust) { W.adjust = false; W.pick = null; renderWeeklyView(); return; } if (!W.doc || !wkEditOpen(W.doc) || !wkCanWrite()) return; if (!(await wkRequireAuth())) return; W.adjust = true; W.pick = null; renderWeeklyView(); return; } // 비밀번호 한 번 → 여러 조를 고친 뒤 '조정 완료'
     if (t.closest('[data-wk-pick-close]')) { W.pick = null; renderWeeklyView(); return; }
     const pb = t.closest('[data-wk-pick]'); if (pb) { const [mid, side, idx] = pb.dataset.wkPick.split('|'); W.pick = W.pick && W.pick.mid === mid && W.pick.side === side && +W.pick.idx === +idx ? null : { mid, side, idx: +idx }; renderWeeklyView(); if (W.pick) $('.wk-picker')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
-    const sw = t.closest('[data-wk-swap]'); if (sw && W.pick && W.doc && !wkClosed(W.doc) && wkCanWrite()) { await wkSwap(sw.dataset.wkSwap); return; }
+    const sw = t.closest('[data-wk-swap]'); if (sw && W.pick && W.doc && wkEditOpen(W.doc) && wkCanWrite()) { await wkSwap(sw.dataset.wkSwap); return; }
     const sb = t.closest('[data-wk-score]'); if (sb) { const mid = sb.dataset.wkScore; W.score = W.score === mid ? null : mid; renderWeeklyView(); if (W.score) { const inp = $('.wk-score-ed .sc-a'); inp?.focus(); inp?.select(); } return; }
     if (t.closest('[data-wk-score-close]')) { W.score = null; renderWeeklyView(); return; }
     const sv = t.closest('[data-wk-score-save]'); if (sv) { await wkSaveScore(sv.dataset.wkScoreSave); return; }
@@ -3059,7 +3063,8 @@
       if (nw.length && !confirm(`이 조정으로 ${nw.map((id) => `${wkName(doc, id.slice(2))} ${after[id] || 0}경기`).join(', ')} — 최다보다 2경기 이상 적어집니다.\n계속할까요?`)) { W.pick = null; renderWeeklyView(); return; }
     }
     W.pick = null; // 조정 모드는 '조정 완료'를 누를 때까지 유지
-    await wkSend({ op: 'edit', base: doc.rev, value, prev });
+    const keep = wkClosed(doc) && wkFixOpen(doc); const seenOf = (d, id) => JSON.stringify([d.results?.[id] || null, !!d.done?.[id]]); /* 조 최종 수정: 점수 유지 표시(keep) + 내가 본 점수·완료(seen, 그사이 바뀌었으면 자동 재전송하지 않는다) */
+    await wkSend(keep ? { op: 'edit', base: doc.rev, value, prev, keep: true, seen: Object.fromEntries(value.map((e) => [e.id, seenOf(doc, e.id)])) } : { op: 'edit', base: doc.rev, value, prev });
   }
   /** 관리자: 모임 삭제 (목록에서 빼고 세션 파일도 지움) */
   async function wkDeleteSession(id) {
