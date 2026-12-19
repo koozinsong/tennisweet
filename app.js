@@ -3508,3 +3508,18 @@
     render(); { const want = (location.hash || '').replace('#', ''); const tm = /^tournament\/(\d{4}-\d{2}-\d{2}t[2-9]?)$/.exec(want); if (tm) { T.open = tm[1]; showTab('tournament'); } else if (['weekly', 'courts', 'tournament', 'schedule', 'standings', 'players', 'units', 'setup', 'venue'].includes(want)) showTab(want); else { showTab('weekly'); showCover(true); } } weeklyBoot(); tournamentRefresh();
   })().finally(() => { document.getElementById('boot-hide')?.remove(); document.getElementById('boot')?.remove(); });
 })();
+/* 화면 모드: 자동(시스템 설정) · 라이트 · 다크 — 이 기기에만 저장. 첫 화면이 가려진 동안(boot-hide) 적용되므로 깜빡임이 없다 */
+(() => {
+  const KEY = 'tennisweet.theme';
+  const get = () => { try { const v = localStorage.getItem(KEY); return v === 'light' || v === 'dark' ? v : 'auto'; } catch { return 'auto'; } };
+  const apply = (v) => {
+    const r = document.documentElement; if (v === 'auto') delete r.dataset.theme; else r.dataset.theme = v;
+    document.querySelectorAll('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === v)));
+  };
+  apply(get());
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest?.('[data-theme-set]'); if (!b) return;
+    const v = b.dataset.themeSet; try { if (v === 'auto') localStorage.removeItem(KEY); else localStorage.setItem(KEY, v); } catch {}
+    apply(v);
+  });
+})();
