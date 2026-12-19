@@ -3506,5 +3506,5 @@
     adminKey = await deriveKey(pw); await decryptAll();
     if (await syncTokenFromPublished(published)) toast('게시 토큰을 게시본에서 가져왔습니다 · 바로 게시할 수 있습니다');
     render(); { const want = (location.hash || '').replace('#', ''); const tm = /^tournament\/(\d{4}-\d{2}-\d{2}t[2-9]?)$/.exec(want); if (tm) { T.open = tm[1]; showTab('tournament'); } else if (['weekly', 'courts', 'tournament', 'schedule', 'standings', 'players', 'units', 'setup', 'venue'].includes(want)) showTab(want); else { showTab('weekly'); showCover(true); } } weeklyBoot(); tournamentRefresh();
-  })();
+  })().finally(() => { document.getElementById('boot-hide')?.remove(); document.getElementById('boot')?.remove(); });
 })();

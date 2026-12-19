@@ -12,7 +12,10 @@ window.TennisweetLoader = {
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'style.css?v=' + v; document.head.appendChild(css);
     const html = await (await fetch('app.html?v=' + v, { cache: 'no-store' })).text();
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    document.getElementById('boot')?.remove(); document.getElementById('gate')?.remove();
+    /* 앱이 첫 화면을 정할 때까지 본문을 가린다 (초기 마크업이 잠깐 비치지 않게). app.js 가 준비되면 지우고, 만일을 위해 6초 뒤에도 지운다 */
+    const hide = document.createElement('style'); hide.id = 'boot-hide'; hide.textContent = 'body{background:#7d3a25!important}header.topbar,main,footer,#view-banner,#cover{visibility:hidden!important}'; document.head.appendChild(hide);
+    setTimeout(() => { document.getElementById('boot-hide')?.remove(); document.getElementById('boot')?.remove(); }, 6000);
+    document.getElementById('gate')?.remove();
     for (const el of [...doc.body.children]) document.body.appendChild(el);
     if (page === 'admin') document.body.dataset.page = 'admin';
     await new Promise((res) => { const s = document.createElement('script'); s.src = 'app.js?v=' + v; s.onload = res; document.body.appendChild(s); });

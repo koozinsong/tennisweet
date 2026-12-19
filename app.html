@@ -103,20 +103,20 @@
     <button data-tab="units" class="tab-sub"><svg class="ic"><use href="#i-team"/></svg>팀 구성</button>
     <button data-tab="schedule" class="tab-sub"><svg class="ic"><use href="#i-court"/></svg>일정표</button>
     <button data-tab="standings" class="tab-sub"><svg class="ic"><use href="#i-trophy"/></svg>순위·대진</button>
-    <button data-tab="tournament"><svg class="ic"><use href="#i-calendar"/></svg>대회</button>
+    <button data-tab="tournament"><svg class="ic"><use href="#i-trophy"/></svg>대회</button>
   </nav>
   <div class="actions">
-    <button id="btn-refresh" title="새로고침 (최신 내용·최신 버전)"><svg class="ic"><use href="#i-refresh"/></svg><span class="lbl">새로고침</span></button>
-    <button id="btn-editor" class="only-view primary-light"><svg class="ic"><use href="#i-lock"/></svg>관리자</button>
+    <button id="btn-refresh" title="새로고침 (최신 내용·최신 버전)" aria-label="새로고침"><svg class="ic"><use href="#i-refresh"/></svg><span class="lbl">새로고침</span></button>
+    <button id="btn-editor" class="only-view primary-light" aria-label="관리자"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg><span class="lbl">관리자</span></button>
     <button id="btn-share" class="only-editor" title="현재 상태를 링크에 담아 공유"><svg class="ic"><use href="#i-link"/></svg>공유 링크</button>
     <button id="btn-load-published" class="only-editor" title="저장소 게시본으로 되돌리기">게시본 불러오기</button>
     <button id="btn-publish" class="only-editor primary-light" title="현재 작업본을 저장소에 커밋해 모두에게 반영"><svg class="ic"><use href="#i-publish"/></svg>게시하기</button>
     <button id="btn-export" class="only-editor" title="tournament.json 파일로 저장 (수동 게시용)">내보내기</button>
     <button id="btn-import" class="only-editor" title="JSON 파일 불러오기">가져오기</button>
     <input type="file" id="file-import" accept="application/json" hidden>
-    <button data-copy-link title="이 화면으로 들어오는 주소를 복사합니다 (카톡 등으로 전달)"><svg class="ic"><use href="#i-link"/></svg>링크 복사</button>
-    <button id="btn-image" title="현재 화면을 이미지로 저장·공유 (모바일용)"><svg class="ic"><use href="#i-camera"/></svg>이미지 저장</button>
-    <button id="btn-print" title="인쇄"><svg class="ic"><use href="#i-print"/></svg><span class="lbl">인쇄</span></button>
+    <button data-copy-link title="이 화면으로 들어오는 주소를 복사합니다 (카톡 등으로 전달)" aria-label="링크 복사"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg><span class="lbl">링크 복사</span></button>
+    <button id="btn-image" title="현재 화면을 이미지로 저장·공유 (모바일용)" aria-label="이미지 저장"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span class="lbl">이미지 저장</span></button>
+    <button id="btn-print" title="인쇄" aria-label="인쇄"><svg class="ic"><use href="#i-print"/></svg><span class="lbl">인쇄</span></button>
     <button id="btn-reset" class="danger only-editor">초기화</button>
     <button id="btn-leave-editor" class="only-editor" title="로그아웃하고 일정표 보기로">로그아웃</button>
   </div>
