@@ -18,19 +18,10 @@
    "startTime": "18:00",
    "endTime": "22:00",
    "courtsLabel": "코트 18~20시 1면 · 20~22시 3면"
-  },
-  {
-   "id": "2026-12-17",
-   "date": "2026-12-17",
-   "courts": 2,
-   "matchMinutes": 30,
-   "startTime": "20:00",
-   "endTime": "22:00",
-   "courtsLabel": "코트 2면"
   }
  ],
  "proxy": "https://script.google.com/macros/s/AKfycbyjaSYeHGKi_YY1KeahaMj49qdpkj47RT_Z9_h982eb6LxLqmXO6khWbBVqFPDNBVCLtA/exec",
- "updatedAt": "2026-12-31T16:28:26.442Z",
+ "updatedAt": "2026-12-31T16:28:36.205Z",
  "levels": {
   "h0teikh": 4,
   "t4lcpvt": 3.5,
@@ -76,7 +67,8 @@
   "2026-12-03",
   "2026-12-04",
   "2026-12-10",
-  "2026-12-11"
+  "2026-12-11",
+  "2026-12-17"
  ],
  "tours": [
   {
