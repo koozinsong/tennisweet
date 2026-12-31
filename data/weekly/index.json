@@ -2,6 +2,15 @@
  "v": 1,
  "sessions": [
   {
+   "id": "2027-01-15",
+   "date": "2027-01-15",
+   "courts": 3,
+   "matchMinutes": 30,
+   "startTime": "18:00",
+   "endTime": "22:00",
+   "courtsLabel": "코트 18~20시 1면 · 20~22시 3면"
+  },
+  {
    "id": "2027-01-14",
    "date": "2027-01-14",
    "courts": 3,
@@ -30,7 +39,7 @@
   }
  ],
  "proxy": "https://script.google.com/macros/s/AKfycbyjaSYeHGKi_YY1KeahaMj49qdpkj47RT_Z9_h982eb6LxLqmXO6khWbBVqFPDNBVCLtA/exec",
- "updatedAt": "2026-12-31T16:29:57.355Z",
+ "updatedAt": "2026-12-31T16:30:09.476Z",
  "levels": {
   "h0teikh": 4,
   "t4lcpvt": 3.5,
